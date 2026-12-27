@@ -1,18 +1,14 @@
 import { randomUUID } from 'crypto';
 import * as E from 'fp-ts/Either';
-import * as O from 'fp-ts/Option';
 import { constVoid } from 'fp-ts/lib/function';
+import { Service } from 'hap-nodejs';
 import AlexaRemote, { CallbackWithErrorAndBody } from 'alexa-remote2';
-import { DeviceResponse } from '../domain/alexa';
 import {
   HttpError,
   InvalidResponse,
   RequestUnsuccessful,
 } from '../domain/alexa/errors';
-import GetDeviceStatesResponse, {
-  DeviceStateResponse,
-} from '../domain/alexa/get-device-states';
-import GetDevicesResponse from '../domain/alexa/get-devices';
+import { SmartHomeDevice } from '../domain/alexa/get-devices';
 import SetDeviceStateResponse from '../domain/alexa/set-device-state';
 import DeviceStore from '../store/device-store';
 import { PluginLogger } from '../util/plugin-logger';
@@ -94,216 +90,226 @@ describe('setDeviceState', () => {
   });
 });
 
-describe('getDeviceStates', () => {
-  test('should get state successfully', async () => {
-    // given
-    const deviceId = randomUUID();
+describe('setDeviceStateGraphQl', () => {
+  test('should succeed when Alexa accepts the mutation', async () => {
     const wrapper = getAlexaApiWrapper();
     const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.querySmarthomeDevices.mockImplementationOnce(
-      (_1, _2, cb) =>
-        typeof cb === 'function' &&
-        cb(undefined, {
-          deviceStates: [
-            {
-              entity: {
-                entityId: deviceId,
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      (cb as CallbackWithErrorAndBody)(undefined, {
+        data: {
+          setEndpointFeatures: {
+            featureControlResponses: [
+              {
+                endpointId: 'endpoint-1',
+                featureOperationName: 'setTargetSetpoint',
               },
-              capabilityStates: [
-                JSON.stringify({
-                  namespace: 'Alexa.PowerController',
-                  name: 'test',
-                  value: 'ON',
-                }),
-              ],
-            },
-          ],
-          errors: Array<DeviceResponse>(),
-        } as GetDeviceStatesResponse),
-    );
-
-    // when
-    const actual = await wrapper.getDeviceStateGraphQl([deviceId])();
-
-    // then
-    expect(actual).toStrictEqual(
-      E.of({
-        fromCache: false,
-        statesByDevice: {
-          [deviceId]: [
-            O.of({
-              namespace: 'Alexa.PowerController',
-              name: 'test',
-              value: 'ON',
-            }),
-          ],
+            ],
+            errors: [],
+          },
         },
       }),
     );
+
+    const actual = wrapper.setDeviceStateGraphQl(
+      'endpoint-1',
+      'thermostat',
+      'setTargetSetpoint',
+      {
+        targetSetpoint: { value: 21, scale: 'CELSIUS' },
+      },
+    )();
+
+    await expect(actual).resolves.toStrictEqual(E.right(undefined));
   });
 
-  test('should get device state instance', async () => {
-    // given
-    const deviceId = randomUUID();
+  test('should return RequestUnsuccessful when Alexa rejects the mutation', async () => {
     const wrapper = getAlexaApiWrapper();
     const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.querySmarthomeDevices.mockImplementationOnce(
-      (_1, _2, cb) =>
-        typeof cb === 'function' &&
-        cb(undefined, {
-          deviceStates: [
-            {
-              entity: {
-                entityId: deviceId,
-              },
-              capabilityStates: [
-                JSON.stringify({
-                  namespace: 'Alexa.RangeController',
-                  name: 'rangeValue',
-                  value: 68.0,
-                  instance: '4',
-                }),
-              ],
-            },
-          ],
-          errors: Array<DeviceResponse>(),
-        } as GetDeviceStatesResponse),
-    );
-
-    // when
-    const actual = await wrapper.getDeviceStateGraphQl([deviceId])();
-
-    // then
-    expect(actual).toStrictEqual(
-      E.of({
-        fromCache: false,
-        statesByDevice: {
-          [deviceId]: [
-            O.of({
-              namespace: 'Alexa.RangeController',
-              name: 'rangeValue',
-              value: 68.0,
-              instance: '4',
-            }),
-          ],
+    const response = {
+      data: {
+        setEndpointFeatures: {
+          featureControlResponses: [],
+          errors: [{ endpointId: 'endpoint-1', code: 'BAD_REQUEST' }],
         },
-      }),
-    );
-  });
-
-  test('should use cache once cache is populated', async () => {
-    // given
-    const deviceId1 = randomUUID();
-    const deviceId2 = randomUUID();
-    const cs1 = {
-      namespace: 'Alexa.PowerController',
-      name: 'test 1',
-      value: 'ON',
+      },
     };
-    const cs2 = {
-      namespace: 'Alexa.PowerController',
-      name: 'test 2',
-      value: 'OFF',
-    };
-    const wrapper = getAlexaApiWrapper();
-    const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.querySmarthomeDevices.mockImplementationOnce(
-      (_1, _2, cb) =>
-        typeof cb === 'function' &&
-        cb(undefined, {
-          deviceStates: [
-            {
-              entity: {
-                entityId: deviceId1,
-              },
-              capabilityStates: [JSON.stringify(cs1)],
-            },
-            {
-              entity: {
-                entityId: deviceId2,
-              },
-              capabilityStates: [JSON.stringify(cs2)],
-            },
-          ],
-          errors: Array<DeviceResponse>(),
-        }),
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      (cb as CallbackWithErrorAndBody)(undefined, response),
     );
 
-    // when
-    const actual1 = await wrapper.getDeviceStateGraphQl([
-      deviceId1,
-      deviceId2,
-    ])();
-    const actual2 = await wrapper.getDeviceStateGraphQl([
-      deviceId1,
-      deviceId2,
-    ])();
+    const actual = wrapper.setDeviceStateGraphQl(
+      'endpoint-1',
+      'thermostat',
+      'setTargetSetpoint',
+      {
+        targetSetpoint: { value: '21', scale: 'CELSIUS' },
+      },
+    )();
 
-    // then
-    const expectedStates = {
-      [deviceId1]: [O.of(cs1)],
-      [deviceId2]: [O.of(cs2)],
-    };
-    expect(actual1).toStrictEqual(
-      E.of({ statesByDevice: expectedStates, fromCache: false }),
-    );
-    expect(actual2).toStrictEqual(
-      E.of({ statesByDevice: expectedStates, fromCache: true }),
-    );
-    expect(mockAlexa.querySmarthomeDevices).toHaveBeenCalledTimes(1);
-  });
-
-  test('should return HttpError given HTTP error', async () => {
-    // given
-    const wrapper = getAlexaApiWrapper();
-    const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.querySmarthomeDevices.mockImplementationOnce(
-      (_1, _2, cb) =>
-        typeof cb === 'function' &&
-        cb(new Error('error for getDeviceStates test')),
-    );
-    // when
-    const actual = wrapper.getDeviceStateGraphQl([randomUUID()])();
-
-    // then
     await expect(actual).resolves.toStrictEqual(
       E.left(
-        new HttpError(
-          'Error getting smart home device state. Reason: error for getDeviceStates test',
+        new RequestUnsuccessful(
+          `Error setting smart home device state. Response: ${JSON.stringify(
+            response,
+            undefined,
+            2,
+          )}`,
+          'BAD_REQUEST',
         ),
       ),
     );
   });
 
-  test('should return RequestUnsuccessful given error code in response', async () => {
-    // given
+  test('should return HttpError given HTTP error', async () => {
     const wrapper = getAlexaApiWrapper();
     const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.querySmarthomeDevices.mockImplementationOnce(
-      (_1, _2, cb) =>
-        typeof cb === 'function' &&
-        cb(undefined, {
-          deviceStates: Array<DeviceStateResponse>(),
-          errors: [{ code: 'TestError' }],
-        } as GetDeviceStatesResponse),
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      cb(new Error('graphql write failed')),
     );
 
-    // when
-    const actual = wrapper.getDeviceStateGraphQl([randomUUID()])();
+    const actual = wrapper.setDeviceStateGraphQl(
+      'endpoint-1',
+      'thermostat',
+      'setTargetSetpoint',
+      {
+        targetSetpoint: { value: 21, scale: 'CELSIUS' },
+      },
+    )();
 
-    // then
     await expect(actual).resolves.toStrictEqual(
       E.left(
-        new RequestUnsuccessful(
-          `Error getting smart home device state(s). Response: ${JSON.stringify(
-            {
-              deviceStates: [],
-              errors: [{ code: 'TestError' }],
-            },
-            undefined,
-            2,
-          )}`,
-          'TestError',
+        new HttpError(
+          'Error setting smart home device state. Reason: graphql write failed',
+        ),
+      ),
+    );
+  });
+});
+
+describe('getDeviceStateGraphQl', () => {
+  test('should get thermostat state successfully', async () => {
+    const device = createDevice();
+    const wrapper = getAlexaApiWrapper();
+    const mockAlexa = getMockedAlexaRemote();
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      (cb as CallbackWithErrorAndBody)(undefined, {
+        data: {
+          endpoint: {
+            features: [
+              {
+                name: 'thermostat',
+                properties: [
+                  {
+                    name: 'targetSetpoint',
+                    value: { value: 21, scale: 'CELSIUS' },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    const actual = await wrapper.getDeviceStateGraphQl(
+      device,
+      new Service.Thermostat('Thermostat'),
+      false,
+    )();
+
+    expect(actual).toStrictEqual(
+      E.of([
+        false,
+        [
+          {
+            featureName: 'thermostat',
+            name: 'targetSetpoint',
+            value: { value: 21, scale: 'CELSIUS' },
+          },
+        ],
+      ]),
+    );
+  });
+
+  test('should use cache once cache is populated', async () => {
+    const device = createDevice();
+    const wrapper = getAlexaApiWrapper();
+    const mockAlexa = getMockedAlexaRemote();
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      (cb as CallbackWithErrorAndBody)(undefined, {
+        data: {
+          endpoint: {
+            features: [
+              {
+                name: 'power',
+                properties: [
+                  {
+                    name: 'powerState',
+                    powerStateValue: 'ON',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    const actual1 = await wrapper.getDeviceStateGraphQl(
+      device,
+      new Service.Switch('Switch'),
+      false,
+    )();
+    const actual2 = await wrapper.getDeviceStateGraphQl(
+      device,
+      new Service.Switch('Switch'),
+      true,
+    )();
+
+    expect(actual1).toStrictEqual(
+      E.of([
+        false,
+        [
+          {
+            featureName: 'power',
+            name: 'powerState',
+            value: 'ON',
+          },
+        ],
+      ]),
+    );
+    expect(actual2).toStrictEqual(
+      E.of([
+        true,
+        [
+          {
+            featureName: 'power',
+            name: 'powerState',
+            value: 'ON',
+          },
+        ],
+      ]),
+    );
+    expect(mockAlexa.httpsGet).toHaveBeenCalledTimes(1);
+  });
+
+  test('should return HttpError given HTTP error', async () => {
+    const wrapper = getAlexaApiWrapper();
+    const mockAlexa = getMockedAlexaRemote();
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      cb(new Error('error for getDeviceState test')),
+    );
+
+    const actual = wrapper.getDeviceStateGraphQl(
+      createDevice(),
+      new Service.Thermostat('Thermostat'),
+      false,
+    )();
+
+    await expect(actual).resolves.toStrictEqual(
+      E.left(
+        new HttpError(
+          'Error getting smart home device state for Thermostat. Reason: error for getDeviceState test',
         ),
       ),
     );
@@ -312,18 +318,14 @@ describe('getDeviceStates', () => {
 
 describe('getDevices', () => {
   test('should return error given empty response', async () => {
-    // given
     const wrapper = getAlexaApiWrapper();
     const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.getSmarthomeEntities.mockImplementationOnce(
-      (cb: CallbackWithErrorAndBody) =>
-        cb(undefined, undefined as GetDevicesResponse),
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      (cb as CallbackWithErrorAndBody)(undefined, undefined),
     );
 
-    // when
     const actual = wrapper.getDevices()();
 
-    // then
     await expect(actual).resolves.toStrictEqual(
       E.left(
         new InvalidResponse(
@@ -333,25 +335,54 @@ describe('getDevices', () => {
     );
   });
 
-  test('should return error given invalid response', async () => {
-    // given
+  test('should return devices from a GraphQL response', async () => {
     const wrapper = getAlexaApiWrapper();
     const mockAlexa = getMockedAlexaRemote();
-    mockAlexa.getSmarthomeEntities.mockImplementationOnce(
-      (cb: CallbackWithErrorAndBody) =>
-        cb(undefined, 'some error' as unknown as GetDevicesResponse),
+    mockAlexa.httpsGet.mockImplementationOnce((_1, _2, cb) =>
+      (cb as CallbackWithErrorAndBody)(undefined, {
+        data: {
+          endpoints: {
+            items: [
+              {
+                id: 'amzn1.alexa.endpoint.thermostat-1',
+                friendlyName: 'Thermostat',
+                displayCategories: { primary: { value: 'THERMOSTAT' } },
+                enablement: 'ENABLED',
+                features: [
+                  {
+                    name: 'thermostat',
+                    operations: [{ name: 'setTargetSetpoint' }],
+                    properties: [
+                      {
+                        name: 'thermostatMode',
+                        thermostatModeValue: 'HEAT',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
     );
 
-    // when
-    const actual = wrapper.getDevices()();
+    const actual = await wrapper.getDevices()();
 
-    // then
-    await expect(actual).resolves.toStrictEqual(
-      E.left(
-        new InvalidResponse(
-          'Invalid list of Alexa devices found for the current Alexa account: "some error"',
-        ),
-      ),
+    expect(actual).toStrictEqual(
+      E.of([
+        {
+          endpointId: 'amzn1.alexa.endpoint.thermostat-1',
+          id: 'thermostat-1',
+          displayName: 'Thermostat',
+          supportedOperations: ['setTargetSetpoint'],
+          enabled: true,
+          deviceType: 'THERMOSTAT',
+          serialNumber: 'Unknown',
+          model: 'Unknown',
+          manufacturer: 'homebridge-alexa-smarthome',
+        },
+      ]),
     );
   });
 });
@@ -361,9 +392,28 @@ function getAlexaApiWrapper(): AlexaApiWrapper {
     global.MockLogger,
     global.createPlatformConfig(),
   );
-  return new AlexaApiWrapper(new AlexaRemote(), log, new DeviceStore(log));
+  return new AlexaApiWrapper(
+    Service,
+    new AlexaRemote(),
+    log,
+    new DeviceStore({ cacheTTL: 30 }),
+  );
 }
 
 function getMockedAlexaRemote(): jest.Mocked<AlexaRemote> {
   return alexaRemoteMocks.mock.instances[0] as jest.Mocked<AlexaRemote>;
+}
+
+function createDevice(): SmartHomeDevice {
+  return {
+    id: 'thermostat-1',
+    endpointId: 'amzn1.alexa.endpoint.thermostat-1',
+    displayName: 'Thermostat',
+    supportedOperations: ['setTargetSetpoint', 'setThermostatMode'],
+    enabled: true,
+    deviceType: 'THERMOSTAT',
+    serialNumber: 'serial',
+    model: 's6ed3r',
+    manufacturer: 'Amazon',
+  };
 }

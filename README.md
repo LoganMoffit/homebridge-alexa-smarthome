@@ -83,6 +83,22 @@ All of the following are supported depending on what your device measures:
 
 When you first add an Air Quality Monitor to HomeKit, the above measurements may appear in the Default Room but can be assigned to any room you choose.
 
+## Install from GitHub
+
+To run this fork in Homebridge instead of the npm release:
+
+```sh
+npm install github:LoganMoffit/homebridge-alexa-smarthome
+```
+
+To pin a branch:
+
+```sh
+npm install github:LoganMoffit/homebridge-alexa-smarthome#cursor/fix-thermostat-setpoint-51a3
+```
+
+The package `prepare` script compiles TypeScript into `dist/` during install, which is the output Homebridge loads.
+
 ## Initial configuration
 
 The first time this plugin starts, you will need to authenticate using your Amazon Alexa account. Please follow these steps in order - screenshots included.

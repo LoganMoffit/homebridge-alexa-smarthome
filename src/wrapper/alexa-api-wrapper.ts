@@ -20,7 +20,7 @@ import {
 import { AlexaApiError, HttpError, TimeoutError } from '../domain/alexa/errors';
 import EndpointStateResponse, {
   extractStates,
-} from '../domain/alexa/get-device-state.js';
+} from '../domain/alexa/get-device-state';
 import GetDeviceStatesResponse, {
   ValidStatesByDevice,
 } from '../domain/alexa/get-device-states';
@@ -31,9 +31,13 @@ import {
   validateGetDevicesSuccessful,
 } from '../domain/alexa/get-devices';
 import { extractRangeFeatures } from '../domain/alexa/save-device-capabilities';
+import {
+  SetEndpointFeaturesGraphQlResponse,
+  validateSetEndpointFeaturesSuccessful,
+} from '../domain/alexa/set-endpoint-features';
 import SetDeviceStateResponse, {
   validateSetStateSuccessful,
-} from '../domain/alexa/set-device-state.js';
+} from '../domain/alexa/set-device-state';
 import DeviceStore from '../store/device-store';
 import { PluginLogger } from '../util/plugin-logger';
 import {
@@ -231,9 +235,12 @@ export class AlexaApiWrapper {
     return pipe(
       TE.tryCatch(
         () =>
-          this.executeGraphQlQuery<EndpointStateResponse>(SetEndpointFeatures, {
-            featureControlRequests: [request],
-          }),
+          this.executeGraphQlQuery<SetEndpointFeaturesGraphQlResponse>(
+            SetEndpointFeatures,
+            {
+              featureControlRequests: [request],
+            },
+          ),
         (reason) =>
           new HttpError(
             `Error setting smart home device state. Reason: ${
@@ -241,7 +248,7 @@ export class AlexaApiWrapper {
             }`,
           ),
       ),
-      TE.map(constVoid),
+      TE.flatMapEither(validateSetEndpointFeaturesSuccessful),
     );
   }
 
