@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Thermostat target, heating, and cooling setpoints are sent to Alexa as numbers so HomeKit temperature changes apply in Heat, Cool, and Auto modes.
+- GraphQL device writes now fail when Alexa returns mutation or GraphQL errors, instead of treating a rejected write as success.
+- Installing the plugin from GitHub now compiles `dist/` during `prepare`, so Homebridge can load the plugin without a separate build step.
+
 ## [2.5.2] - 2026-07-05
 
 ### Added

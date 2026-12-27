@@ -1,21 +1,16 @@
 import * as E from 'fp-ts/Either';
 import { UnsupportedDeviceError } from '../domain/alexa/errors';
+import { SmartHomeDevice } from '../domain/alexa/get-devices';
 import AccessoryFactory from './accessory-factory';
 
 describe('createAccessory', () => {
   test('should create a LightAccessory', () => {
     // given
-    const device = {
-      id: '123',
+    const device = createDevice({
       displayName: 'test light',
-      description: 'test',
       supportedOperations: ['turnOff', 'turnOn', 'setBrightness'],
-      providerData: {
-        enabled: true,
-        categoryType: 'APPLIANCE',
-        deviceType: 'LIGHT',
-      },
-    };
+      deviceType: 'LIGHT',
+    });
     const platform = global.createPlatform();
     const uuid = platform.HAP.uuid.generate(device.id);
     const platAcc = new platform.api.platformAccessory(
@@ -37,17 +32,11 @@ describe('createAccessory', () => {
 
   test('should create an OutletAccessory', () => {
     // given
-    const device = {
-      id: '123',
+    const device = createDevice({
       displayName: 'test plug',
-      description: 'test',
       supportedOperations: ['turnOff', 'turnOn'],
-      providerData: {
-        enabled: true,
-        categoryType: 'APPLIANCE',
-        deviceType: 'SMARTPLUG',
-      },
-    };
+      deviceType: 'SMARTPLUG',
+    });
     const platform = global.createPlatform();
     const uuid = platform.HAP.uuid.generate(device.id);
     const platAcc = new platform.api.platformAccessory(
@@ -69,17 +58,11 @@ describe('createAccessory', () => {
 
   test('should not create an unsupported device', async () => {
     // given
-    const device = {
-      id: '123',
+    const device = createDevice({
       displayName: 'test light group',
-      description: 'test',
       supportedOperations: [],
-      providerData: {
-        enabled: true,
-        categoryType: 'APPLIANCE',
-        deviceType: 'OTHER',
-      },
-    };
+      deviceType: 'OTHER',
+    });
     const platform = global.createPlatform();
     const uuid = platform.HAP.uuid.generate(device.id);
     const platAcc = new platform.api.platformAccessory(
@@ -99,3 +82,20 @@ describe('createAccessory', () => {
     expect(lightAcc).toStrictEqual(E.left(new UnsupportedDeviceError(device)));
   });
 });
+
+function createDevice(
+  overrides: Pick<
+    SmartHomeDevice,
+    'displayName' | 'supportedOperations' | 'deviceType'
+  >,
+): SmartHomeDevice {
+  return {
+    id: '123',
+    endpointId: 'amzn1.alexa.endpoint.123',
+    enabled: true,
+    serialNumber: 'serial',
+    model: 'model',
+    manufacturer: 'Amazon',
+    ...overrides,
+  };
+}
